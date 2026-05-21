@@ -1,0 +1,54 @@
+workflows:
+  ios-native-workflow:
+    name: iOS Native
+    max_build_duration: 120
+    integrations:
+      app_store_connect: API
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.romancherepkay.winterfishingcompass
+      vars:
+        XCODE_PROJECT: "Winter Fishing Compass.xcodeproj"
+        XCODE_SCHEME: "Winter Fishing Compass"
+        APP_STORE_APPLE_ID: 6771940593
+      xcode: 26.0
+    scripts:
+      - name: Set up provisioning profiles
+        script: xcode-project use-profiles
+
+      - name: Set build number
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+
+          LATEST=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo "")
+          LATEST=$(echo "$LATEST" | grep -oE '^[0-9]+' | head -1)
+          [ -z "$LATEST" ] && LATEST=0
+          BUILD_NUMBER=$((LATEST + 1))
+          echo "=== Latest build on ASC: $LATEST -> new build number: $BUILD_NUMBER ==="
+
+          PBXPROJ="$XCODE_PROJECT/project.pbxproj"
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" "$PBXPROJ"
+
+          echo "CURRENT_PROJECT_VERSION entries after update:"
+          grep CURRENT_PROJECT_VERSION "$PBXPROJ"
+
+      - name: Build ipa
+        script: |
+          set -e
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
